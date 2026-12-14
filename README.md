@@ -6,7 +6,7 @@ The runtime engine is **referenced, not vendored**. Use the companion project:
 
 <https://github.com/david3d-1978/vidu-s3-single-gpu-nvfp4>
 
-The companion runtime must be at or after commit `fea3132` (`feat: add experimental slim weight loaders and Windows runtime support`) once that commit is pushed. That project is code-only as well: model weights, converted caches and example media are downloaded or generated locally and remain subject to their respective upstream licenses.
+The companion runtime must be at or after commit `c740116` (`feat: add experimental slim weight loaders and Windows runtime support`). Both projects are code-only: model weights, converted caches and example media are downloaded or generated locally and remain subject to their respective upstream licenses.
 
 ## Nodes
 
@@ -16,14 +16,16 @@ The companion runtime must be at or after commit `fea3132` (`feat: add experimen
 
 ## Runtime install layout
 
-Clone the companion runtime inside this custom-node directory:
+Clone this custom node into `ComfyUI/custom_nodes`, then clone the companion runtime inside it:
 
 ```powershell
-cd <ComfyUI>/custom_nodes/comfyui-vidu-s3-single-gpu-nvfp4
+cd <ComfyUI>/custom_nodes
+git clone https://github.com/david3d-1978/comfyui-vidu-s3-single-gpu-nvfp4.git
+cd comfyui-vidu-s3-single-gpu-nvfp4
 git clone https://github.com/david3d-1978/vidu-s3-single-gpu-nvfp4.git
 ```
 
-Then follow that repository's Windows setup instructions. The companion checkout must be new enough to provide the Avatar runner options `--memory-mode`, `--kv-cache-max-frames`, and exact output sizes `384×640` through `512×864`; older revisions only accept the upstream `384/512/768` presets. The zero-configuration layout detected by these nodes is:
+Then follow the companion repository's Windows setup instructions. The zero-configuration layout detected by these nodes is:
 
 ```text
 comfyui-vidu-s3-single-gpu-nvfp4/
@@ -46,46 +48,64 @@ vidu_root  = <nvfp4_root>/vidu-s3-workspace/Vidu-S3
 model_root = <nvfp4_root>/vidu-s3-workspace/models
 ```
 
-Advanced/local development installs may copy `config.example.json` to `ComfyUI/user/vidu-s3.json` and edit paths, or set `VIDU_S3_NVFP4_ROOT`, `VIDU_S3_VIDU_ROOT`, and `VIDU_S3_MODEL_ROOT`. Usually only `nvfp4_root` is needed; the other two are derived from the companion-project workspace. The legacy in-package `config.json` is also supported for debugging, but the user-directory file is preferred because it cannot accidentally be packaged.
+Advanced/local development installs may copy `config.example.json` to `ComfyUI/user/vidu-s3.json` and edit paths, or set `VIDU_S3_NVFP4_ROOT`, `VIDU_S3_VIDU_ROOT`, and `VIDU_S3_MODEL_ROOT`. Usually only `nvfp4_root` is needed.
 
 ## Model files
 
-No model weights are bundled with this custom node. The companion project follows the same code-only rule:
+No model weights are bundled with this custom node.
 
-| File/tree | Status | Source |
-|---|---|---|
-| Avatar backbone/refiner INT8 shards | unmodified publisher weights | downloaded from the Vidu weight publisher |
-| LightVAE, audio VAE, Wan video VAE, wav2vec | unmodified upstream weights | downloaded by the companion project's downloader |
-| `local/text_encoder/model-*.safetensors` | unmodified shards, encoder-only subset | selected from the publisher's T5Gemma shards |
-| `local/text_encoder/model.safetensors.index.json` | generated index | created locally to expose only encoder tensors |
-| `quant_cache/*.safetensors` | generated NVFP4 conversion cache | converted locally once from the published INT8 weights |
+The default workflow uses the slim loccraft weight set. You still need the companion runtime's base setup for the upstream Vidu config/manifest files, LightVAE, audio VAE, wav2vec, and other shared support files. However, the slim route avoids downloading the large official backbone/refiner INT8 shards and the full BF16 T5Gemma encoder.
 
-The generated T5 encoder index and NVFP4 cache do not need to be redistributed: the downloader/recipe recreates them locally. Quant-cache conversion is a one-time cost per model/options.
+### Download the four loccraft model components
 
-## Experimental loccraft NVFP4 weights
+Download these four components from <https://huggingface.co/locraftapp/vidu-s3-avatar-mini-int4>:
 
-`weight_source` currently supports:
+1. Avatar Mini backbone NVFP4 — about 7.46 GiB
+2. Avatar refiner NVFP4 — about 5.17 GiB
+3. Wan2.2 encoder BF16 — about 299 MB
+4. T5Gemma 9B INT4 encoder directory — about 5.71 GiB plus tokenizer/config files
 
-- `official_cache` — default stable route using the locally converted NVFP4 cache.
-- `loccraft_nvfp4_experimental` — experimental direct loading of the pre-quantized NVFP4 files published in `locraftapp/vidu-s3-avatar-mini-int4`.
+PowerShell example:
 
-The experimental route is opt-in. In current 384×640 tests it used about 2 GiB less peak VRAM and loaded much faster, but was about 11% slower in steady generation and produced minor visual differences because its backbone quantization chain differs from the official INT8-derived cache.
+```powershell
+$Loccraft = "<nvfp4_root>/vidu-s3-workspace/models/loccraft"
 
-Expected zero-configuration file layout:
+hf download locraftapp/vidu-s3-avatar-mini-int4 `
+  diffusion_models/vidu_s3_avatar_mini_backbone_nvfp4.safetensors `
+  diffusion_models/vidu_s3_avatar_refiner_nvfp4.safetensors `
+  vae/vidu_s3_wan22_encoder_bf16.safetensors `
+  --local-dir "$Loccraft"
+
+hf download locraftapp/vidu-s3-avatar-mini-int4 `
+  --include "text_encoders/vidu_s3_t5gemma_9b_int4/*" `
+  --local-dir "$Loccraft"
+```
+
+This preserves the repository layout, which the nodes detect automatically:
 
 ```text
 <model_root>/loccraft/
-├── vidu_s3_avatar_mini_backbone_nvfp4.safetensors
-├── vidu_s3_avatar_refiner_nvfp4.safetensors
-├── vae/vidu_s3_wan22_encoder_bf16.safetensors
+├── diffusion_models/
+│   ├── vidu_s3_avatar_mini_backbone_nvfp4.safetensors
+│   └── vidu_s3_avatar_refiner_nvfp4.safetensors
+├── vae/
+│   └── vidu_s3_wan22_encoder_bf16.safetensors
 └── text_encoders/vidu_s3_t5gemma_9b_int4/
     ├── config.json
     ├── encoder-int4.json
+    ├── model.safetensors.index.json
     ├── tokenizer files
     └── vidu_s3_t5gemma_9b_int4.safetensors
 ```
 
-Alternatively set `loccraft_backbone`, `loccraft_refiner`, `loccraft_wan_encoder`, and `loccraft_t5gemma_int4` in `ComfyUI/user/vidu-s3.json`. Do not use this experimental mode as the default until output quality has been reviewed on your own portrait/audio cases.
+For compatibility, backbone/refiner/Wan files placed directly under `<model_root>/loccraft/` are also detected. Alternatively set `loccraft_backbone`, `loccraft_refiner`, `loccraft_wan_encoder`, and `loccraft_t5gemma_int4` in `ComfyUI/user/vidu-s3.json`.
+
+### Weight-source behavior
+
+`weight_source` supports:
+
+- `loccraft_nvfp4_experimental` — current default; direct loading of the slim pre-quantized files.
+- `official_cache` — fallback route using the official INT8-derived locally converted NVFP4 cache.
 
 Validation status on the current Windows/RTX 5090 test system:
 
@@ -95,17 +115,20 @@ Validation status on the current Windows/RTX 5090 test system:
 
 ## Workflows
 
-Drag either JSON file from `workflows/` into ComfyUI:
+Drag one of these JSON files from `workflows/` into ComfyUI:
 
-- `vidu-s3-avatar-mini-single-node.json` — recommended first workflow; uses the all-in-one node.
+- `vidu-s3-avatar-mini-24g-384p.json` — 384×640, `kv_cache=7`, performance mode, intended for approximately 24 GB peak VRAM on the validated system.
+- `vidu-s3-avatar-mini-32g-480p.json` — 480×800, `kv_cache=13`, performance mode, intended for 32 GB class GPUs.
 - `vidu-s3-avatar-mini-loader-sampler.json` — persistent loader + sampler workflow for repeated generation.
 
-Replace the placeholder portrait/audio in `LoadImage` and `LoadAudio` with your own input files before running.
+Both all-in-one presets default to `loccraft_nvfp4_experimental`, `use_refiner=true`, CUDA graphs enabled, and `memory_mode=performance`. Replace the placeholder `portrait.png` and `voice.wav` in `LoadImage`/`LoadAudio` with your own input files before running.
+
+The published presets are starting points, not guarantees: actual peak VRAM depends on GPU driver, ComfyUI version, other resident models, CUDA graph variants, and allocator state.
 
 ## Notes
 
 - RTX 5090/32 GB class GPUs are the currently validated target.
-- Start with `384（384×640）`, `performance`, `kv_cache=default`.
-- Higher resolutions substantially increase VRAM. `480（480×800）` should generally be paired with a reduced KV cache such as `10`.
+- For low-memory operation, start with the 24 GB 384p preset. For higher quality on a 32 GB card, use the 32 GB 480p preset.
+- Lower KV cache values reduce VRAM but may reduce long-range motion/context consistency.
 - Switching `weight_source` replaces the persistent worker for the same model root so official and experimental weight copies are not kept resident together.
 - After updating node, worker, or companion-runtime code, fully restart ComfyUI; hot-reload does not restart an already running Vidu worker subprocess.

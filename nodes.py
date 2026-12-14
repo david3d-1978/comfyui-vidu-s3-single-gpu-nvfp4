@@ -110,9 +110,13 @@ def _weight_env(model_root, weight_source):
     config = _local_config()
     loccraft_dir = Path(model_root) / "loccraft"
     backbone = (_configured_path(config, "VIDU_S3_LOCRAFT_BACKBONE", "loccraft_backbone")
-                or loccraft_dir / "vidu_s3_avatar_mini_backbone_nvfp4.safetensors")
+                or _first_existing((
+                    loccraft_dir / "vidu_s3_avatar_mini_backbone_nvfp4.safetensors",
+                    loccraft_dir / "diffusion_models" / "vidu_s3_avatar_mini_backbone_nvfp4.safetensors")))
     refiner = (_configured_path(config, "VIDU_S3_LOCRAFT_REFINER", "loccraft_refiner")
-               or loccraft_dir / "vidu_s3_avatar_refiner_nvfp4.safetensors")
+               or _first_existing((
+                   loccraft_dir / "vidu_s3_avatar_refiner_nvfp4.safetensors",
+                   loccraft_dir / "diffusion_models" / "vidu_s3_avatar_refiner_nvfp4.safetensors")))
     missing = [str(path) for path in (backbone, refiner) if not path.is_file()]
     if missing:
         raise FileNotFoundError(
@@ -121,7 +125,9 @@ def _weight_env(model_root, weight_source):
         )
     env = {"VIDU_S3_LOCRAFT_BACKBONE": str(backbone), "VIDU_S3_LOCRAFT_REFINER": str(refiner)}
     wan = (_configured_path(config, "VIDU_S3_WAN_ENCODER", "loccraft_wan_encoder")
-           or loccraft_dir / "vidu_s3_wan22_encoder_bf16.safetensors")
+           or _first_existing((
+               loccraft_dir / "vidu_s3_wan22_encoder_bf16.safetensors",
+               loccraft_dir / "vae" / "vidu_s3_wan22_encoder_bf16.safetensors")))
     if wan.is_file():
         env["VIDU_S3_WAN_ENCODER"] = str(wan)
     t5 = (_configured_path(config, "VIDU_S3_T5GEMMA_INT4", "loccraft_t5gemma_int4")
@@ -156,7 +162,7 @@ def _log_tail(path, count=20):
 
 
 class ViduWorker:
-    def __init__(self, vidu_root, nvfp4_root, model_root, weight_source="official_cache"):
+    def __init__(self, vidu_root, nvfp4_root, model_root, weight_source="loccraft_nvfp4_experimental"):
         self.lock = threading.Lock()
         output_dir = Path(folder_paths.get_output_directory()) / "vidu-s3"
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -257,11 +263,11 @@ _WORKERS = {}
 _WORKERS_LOCK = threading.Lock()
 
 
-def _worker_key(vidu_root, nvfp4_root, model_root, weight_source="official_cache"):
+def _worker_key(vidu_root, nvfp4_root, model_root, weight_source="loccraft_nvfp4_experimental"):
     return (*tuple(str(Path(path).resolve()) for path in (vidu_root, nvfp4_root, model_root)), weight_source)
 
 
-def _get_worker(vidu_root, nvfp4_root, model_root, weight_source="official_cache"):
+def _get_worker(vidu_root, nvfp4_root, model_root, weight_source="loccraft_nvfp4_experimental"):
     key = _worker_key(vidu_root, nvfp4_root, model_root, weight_source)
     conflicting = []
     with _WORKERS_LOCK:
@@ -383,13 +389,13 @@ class ViduS3ModelLoader(io.ComfyNode):
             description="Start the persistent Vidu worker and preload the Avatar backbone, optionally the refiner.",
             inputs=[
                 io.Boolean.Input("load_refiner", default=False, tooltip="Also preload the Avatar refiner."),
-                io.Combo.Input("weight_source", options=WEIGHT_SOURCE_OPTIONS, default="official_cache", tooltip="official_cache: current stable converted cache. loccraft_nvfp4_experimental: lower VRAM/download experimental direct NVFP4 weights."),
+                io.Combo.Input("weight_source", options=WEIGHT_SOURCE_OPTIONS, default="loccraft_nvfp4_experimental", tooltip="official_cache: current stable converted cache. loccraft_nvfp4_experimental: lower VRAM/download experimental direct NVFP4 weights."),
             ],
             outputs=[VIDU_S3_MODEL.Output()],
         )
 
     @classmethod
-    def execute(cls, load_refiner, weight_source="official_cache") -> io.NodeOutput:
+    def execute(cls, load_refiner, weight_source="loccraft_nvfp4_experimental") -> io.NodeOutput:
         vidu_root, nvfp4_root, model_root = _paths()
         key, worker = _get_worker(vidu_root, nvfp4_root, model_root, weight_source)
         bar = comfy.utils.ProgressBar(100)
@@ -475,14 +481,14 @@ class ViduS3AvatarMini(io.ComfyNode):
                 io.Boolean.Input("keep_models_loaded", default=True, tooltip="Keep the persistent Vidu worker and backbone/refiner weights resident after generation."),
                 io.Combo.Input("memory_mode", options=["performance", "balanced", "low_vram"], default="performance", tooltip="performance: fastest overlap. balanced: staged with CUDA graphs and lower peak. low_vram: staged without CUDA graphs, slowest but lowest peak."),
                 io.Combo.Input("kv_cache", options=["default", "16", "13", "10", "7"], default="default", tooltip="Advanced: shorten backbone temporal KV cache to reduce VRAM. Lower values may reduce motion/context consistency."),
-                io.Combo.Input("weight_source", options=WEIGHT_SOURCE_OPTIONS, default="official_cache", tooltip="official_cache: current stable converted cache. loccraft_nvfp4_experimental: lower VRAM/download experimental direct NVFP4 weights."),
+                io.Combo.Input("weight_source", options=WEIGHT_SOURCE_OPTIONS, default="loccraft_nvfp4_experimental", tooltip="official_cache: current stable converted cache. loccraft_nvfp4_experimental: lower VRAM/download experimental direct NVFP4 weights."),
             ],
             outputs=[io.Video.Output()],
         )
 
     @classmethod
     def execute(cls, image, audio, prompt, duration, seed, resolution, use_refiner, cuda_graph, keep_models_loaded,
-                memory_mode="performance", kv_cache="default", weight_source="official_cache") -> io.NodeOutput:
+                memory_mode="performance", kv_cache="default", weight_source="loccraft_nvfp4_experimental") -> io.NodeOutput:
         vidu_root, nvfp4_root, model_root = _paths()
         output_root, job, image_path, audio_path, prompt_path = _prepare_job(image, audio, prompt)
         args = _generation_args(vidu_root, model_root, job, image_path, audio_path, prompt_path,
