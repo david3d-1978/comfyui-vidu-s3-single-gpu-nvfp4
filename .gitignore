@@ -1,0 +1,7 @@
+config.json
+__pycache__/
+*.pyc
+models/
+vidu-s3-single-gpu-nvfp4/
+Vidu-S3/
+nvfp4-src/
