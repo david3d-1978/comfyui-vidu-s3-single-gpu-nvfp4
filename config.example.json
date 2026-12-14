@@ -1,7 +1,7 @@
 {
   "nvfp4_root": "D:/path/to/vidu-s3-single-gpu-nvfp4",
   "vidu_root": "optional/override/vidu-s3-workspace/Vidu-S3",
-  "model_root": "optional/override/vidu-s3-workspace/models",
+  "model_root": "optional/override/models/vidu-s3-nvfp4",
   "loccraft_backbone": "optional/path/to/vidu_s3_avatar_mini_backbone_nvfp4.safetensors",
   "loccraft_refiner": "optional/path/to/vidu_s3_avatar_refiner_nvfp4.safetensors",
   "loccraft_wan_encoder": "optional/path/to/vidu_s3_wan22_encoder_bf16.safetensors",

@@ -79,14 +79,19 @@ def _default_model_root(config, nvfp4_root):
     configured = _configured_path(config, "VIDU_S3_MODEL_ROOT", "model_root")
     if configured:
         return configured
-    candidates = [
-        nvfp4_root / "vidu-s3-workspace" / "models",
-        NODE_DIR / "models" / "vidu-s3",  # legacy in-package development layout
-    ]
     models_dir = getattr(folder_paths, "models_dir", None)
-    if models_dir:
-        candidates.append(Path(models_dir) / "vidu-s3")
-    return _first_existing(tuple(candidates))
+    preferred = Path(models_dir) / "vidu-s3-nvfp4" if models_dir else None
+    if preferred and preferred.exists():
+        return preferred
+    # Existing development installations keep working, but new zero-configuration
+    # installs follow the normal ComfyUI models-directory convention.
+    for legacy in (
+        nvfp4_root / "vidu-s3-workspace" / "models",
+        NODE_DIR / "models" / "vidu-s3",
+    ):
+        if legacy.exists():
+            return legacy
+    return preferred or nvfp4_root / "vidu-s3-workspace" / "models"
 
 
 def _image_file(image, path):
@@ -139,8 +144,7 @@ def _weight_env(model_root, weight_source):
 
 def _validate_paths(vidu_root, nvfp4_root, model_root):
     runner = nvfp4_root / "scripts" / "run_avatar_mini.py"
-    quant_cache = model_root / "quant_cache"
-    for path, label in ((runner, "runner"), (vidu_root / "engine", "Vidu engine"), (model_root / "avatar-mini", "Avatar weights"), (quant_cache, "NVFP4 cache")):
+    for path, label in ((runner, "runner"), (vidu_root / "engine", "Vidu engine"), (model_root / "avatar-mini", "Avatar weights")):
         if not path.exists():
             raise FileNotFoundError(f"Missing {label}: {path}")
 

@@ -6,7 +6,7 @@ The runtime engine is **referenced, not vendored**. Use the companion project:
 
 <https://github.com/david3d-1978/vidu-s3-single-gpu-nvfp4>
 
-The companion runtime must be at or after commit `c740116` (`feat: add experimental slim weight loaders and Windows runtime support`). Both projects are code-only: model weights, converted caches and example media are downloaded or generated locally and remain subject to their respective upstream licenses.
+The companion runtime must be at or after commit `1aef70f` (`feat(download): add slim support-weight download mode`). Both projects are code-only: model weights, converted caches and example media are downloaded or generated locally and remain subject to their respective upstream licenses.
 
 ## Nodes
 
@@ -25,19 +25,22 @@ cd comfyui-vidu-s3-single-gpu-nvfp4
 git clone https://github.com/david3d-1978/vidu-s3-single-gpu-nvfp4.git
 ```
 
-Then follow the companion repository's Windows setup instructions. The zero-configuration layout detected by these nodes is:
+Then follow the companion repository's Windows Python/setup instructions so its `vidu-s3-workspace/Vidu-S3` checkout and Python environment exist. Model files use the normal ComfyUI models directory rather than the runtime workspace:
 
 ```text
-comfyui-vidu-s3-single-gpu-nvfp4/
-├── vidu-s3-single-gpu-nvfp4/     # cloned companion project; not vendored here
-│   ├── scripts/
-│   ├── vidu_s3_nvfp4/
-│   └── vidu-s3-workspace/
-│       ├── Vidu-S3/              # upstream Vidu-S3 checkout
-│       └── models/               # downloaded weights and generated caches
-├── nodes.py
-├── worker.py
-└── workflows/
+ComfyUI/
+├── models/
+│   └── vidu-s3-nvfp4/            # Vidu checkpoints, metadata, and loccraft weights
+└── custom_nodes/
+    └── comfyui-vidu-s3-single-gpu-nvfp4/
+        ├── vidu-s3-single-gpu-nvfp4/
+        │   ├── scripts/
+        │   ├── vidu_s3_nvfp4/
+        │   └── vidu-s3-workspace/
+        │       └── Vidu-S3/      # upstream engine source checkout
+        ├── nodes.py
+        ├── worker.py
+        └── workflows/
 ```
 
 The nodes automatically derive:
@@ -45,8 +48,10 @@ The nodes automatically derive:
 ```text
 nvfp4_root = comfyui-vidu-s3-single-gpu-nvfp4/vidu-s3-single-gpu-nvfp4
 vidu_root  = <nvfp4_root>/vidu-s3-workspace/Vidu-S3
-model_root = <nvfp4_root>/vidu-s3-workspace/models
+model_root = <ComfyUI>/models/vidu-s3-nvfp4
 ```
+
+For compatibility, existing development layouts that already have `<nvfp4_root>/vidu-s3-workspace/models` or an explicit `model_root` in `ComfyUI/user/vidu-s3.json` continue to work.
 
 Advanced/local development installs may copy `config.example.json` to `ComfyUI/user/vidu-s3.json` and edit paths, or set `VIDU_S3_NVFP4_ROOT`, `VIDU_S3_VIDU_ROOT`, and `VIDU_S3_MODEL_ROOT`. Usually only `nvfp4_root` is needed.
 
@@ -54,7 +59,14 @@ Advanced/local development installs may copy `config.example.json` to `ComfyUI/u
 
 No model weights are bundled with this custom node.
 
-The default workflow uses the slim loccraft weight set. You still need the companion runtime's base setup for the upstream Vidu config/manifest files, LightVAE, audio VAE, wav2vec, and other shared support files. However, the slim route avoids downloading the large official backbone/refiner INT8 shards and the full BF16 T5Gemma encoder.
+The default workflow uses the slim loccraft weight set. First download the small support set with the companion runtime's `--slim` mode. This fetches the upstream diffusion config/manifest files, LightVAE, audio VAE, and wav2vec support files—about 1.1 GiB—while skipping the large official backbone/refiner INT8 shards, full Wan checkpoint, and BF16 T5Gemma encoder:
+
+```powershell
+cd <ComfyUI>/custom_nodes/comfyui-vidu-s3-single-gpu-nvfp4/vidu-s3-single-gpu-nvfp4
+python scripts/download_avatar_mini.py --slim --model-root "<ComfyUI>/models/vidu-s3-nvfp4"
+```
+
+Use the same Python environment that the companion repository's Windows setup instructions create.
 
 ### Download the four loccraft model components
 
@@ -68,7 +80,7 @@ Download these four components from <https://huggingface.co/locraftapp/vidu-s3-a
 PowerShell example:
 
 ```powershell
-$Loccraft = "<nvfp4_root>/vidu-s3-workspace/models/loccraft"
+$Loccraft = "<ComfyUI>/models/vidu-s3-nvfp4/loccraft"
 
 hf download locraftapp/vidu-s3-avatar-mini-int4 `
   diffusion_models/vidu_s3_avatar_mini_backbone_nvfp4.safetensors `
@@ -121,7 +133,7 @@ Drag one of these JSON files from `workflows/` into ComfyUI:
 - `vidu-s3-avatar-mini-32g-480p.json` — 480×800, `kv_cache=13`, performance mode, intended for 32 GB class GPUs.
 - `vidu-s3-avatar-mini-loader-sampler.json` — persistent loader + sampler workflow for repeated generation.
 
-Both all-in-one presets default to `loccraft_nvfp4_experimental`, `use_refiner=true`, CUDA graphs enabled, and `memory_mode=performance`. Replace the placeholder `portrait.png` and `voice.wav` in `LoadImage`/`LoadAudio` with your own input files before running.
+Both all-in-one presets default to `loccraft_nvfp4_experimental`, `use_refiner=true`, CUDA graphs enabled, `memory_mode=performance`, and the official 30-second Avatar example prompt timeline from `Vidu-S3/assets/avatar_example_prompt.json`. The 24 GB preset starts with a 20-second duration and the 32 GB preset with a 10-second duration; increase duration to 30 seconds if you want the complete timeline. Replace the placeholder `portrait.png` and `voice.wav` in `LoadImage`/`LoadAudio` with your own input files before running.
 
 The published presets are starting points, not guarantees: actual peak VRAM depends on GPU driver, ComfyUI version, other resident models, CUDA graph variants, and allocator state.
 
